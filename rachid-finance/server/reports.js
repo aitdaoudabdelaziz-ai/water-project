@@ -141,11 +141,15 @@ function build(type, q) {
   } else if (type === 'invoices') {
     const [from, to] = periodFrom(q);
     const inv = F.listInvoices({ from, to, direction: q.direction || undefined });
-    r = { title_ar: 'تقرير الفواتير', title_fr: 'Rapport des factures', from, to,
-      summary: [{ ar: 'مجموع الفواتير', fr: 'Total factures', value: inv.reduce((a, i) => a + i.total, 0) },
+    r = { title_ar: 'تقرير الفواتير والضريبة على القيمة المضافة', title_fr: 'Rapport des factures et de la TVA', from, to,
+      summary: [{ ar: 'مجموع الفواتير (TTC)', fr: 'Total factures TTC', value: inv.reduce((a, i) => a + i.total, 0) },
         { ar: 'المؤدى', fr: 'Payé', value: inv.reduce((a, i) => a + i.paid, 0), tone: 'pos' },
         { ar: 'المتبقي', fr: 'Reste à payer', value: inv.reduce((a, i) => a + i.remaining, 0), tone: 'neg' }],
-      sections: [{ title_ar: 'الفواتير', title_fr: 'Factures', columns: INV_COLS, rows: inv.map(invRow) }] };
+      sections: [{ title_ar: 'الفواتير', title_fr: 'Factures', columns: INV_COLS, rows: inv.map(invRow),
+        footer: { number: 'المجموع / Total', total_ht: inv.reduce((a, i) => a + i.total_ht, 0), total_tva: inv.reduce((a, i) => a + i.total_tva, 0), total: inv.reduce((a, i) => a + i.total, 0), paid: inv.reduce((a, i) => a + i.paid, 0) } },
+        tvaSection(from, to)] };
+    const tv = F.tvaSummary(from, to);
+    r.summary.push({ ar: 'الضريبة المستحقة (المحصلة − القابلة للخصم)', fr: 'TVA due (collectée − déductible)', value: tv.due, tone: tv.due > 0 ? 'neg' : 'pos' });
   } else {
     throw new F.AppError('unknown_report', 404);
   }
@@ -155,11 +159,19 @@ function build(type, q) {
     address: settings.address, phone: settings.phone, email: settings.email, ice: settings.ice, if_number: settings.if_number, rc: settings.rc };
   return r;
 }
+function tvaSection(from, to) {
+  const t = F.tvaSummary(from, to);
+  return { title_ar: 'ملخص الضريبة على القيمة المضافة', title_fr: 'Récapitulatif TVA',
+    columns: [{ key: 'type', ar: 'النوع', fr: 'Type' }, { key: 'rate', ar: 'النسبة', fr: 'Taux' }, money('base', 'الأساس (HT)', 'Base HT'), money('tva', 'مبلغ الضريبة', 'Montant TVA')],
+    rows: t.rows.map((r) => ({ type: r.direction === 'out' ? 'محصلة / Collectée' : 'قابلة للخصم / Déductible', rate: `${r.rate} %`, base: r.base, tva: r.tva })),
+    footer: { type: 'المستحقة / TVA due', tva: t.due } };
+}
 const STATUS = { paid: 'مؤداة / Payée', partial: 'مؤداة جزئياً / Partielle', unpaid: 'غير مؤداة / Impayée' };
 const INV_COLS = [{ key: 'number', ar: 'رقم الفاتورة', fr: 'N° facture' }, { key: 'date', ar: 'التاريخ', fr: 'Date', type: 'date' },
   { key: 'direction', ar: 'النوع', fr: 'Type' }, { key: 'party', ar: 'الزبون / المورد', fr: 'Client / Fournisseur' },
-  money('total', 'المبلغ', 'Montant'), money('paid', 'المؤدى', 'Payé'), { key: 'status', ar: 'الحالة', fr: 'Statut' }];
-const invRow = (i) => ({ number: i.number, date: i.date, direction: i.direction === 'out' ? 'صادرة / Émise' : 'واردة / Reçue', party: i.party, total: i.total, paid: i.paid, status: STATUS[i.status] });
+  money('total_ht', 'المبلغ دون رسوم', 'Total HT'), money('total_tva', 'الضريبة على القيمة المضافة', 'TVA'), money('total', 'المبلغ مع الرسوم', 'Total TTC'),
+  money('paid', 'المؤدى', 'Payé'), { key: 'status', ar: 'الحالة', fr: 'Statut' }];
+const invRow = (i) => ({ number: i.number, date: i.date, direction: i.direction === 'out' ? 'صادرة / Émise' : 'واردة / Reçue', party: i.party, total_ht: i.total_ht, total_tva: i.total_tva, total: i.total, paid: i.paid, status: STATUS[i.status] });
 
 // ---------- Excel ----------
 async function toXlsx(r) {
@@ -218,7 +230,7 @@ async function exportAllXlsx() {
   sheet('transactions', db.prepare(`SELECT t.ref, t.scope, t.kind, t.date, t.amount/100.0 amount, c.name_ar category_ar, c.name_fr category_fr,
     t.party, t.description, t.payment_method, t.invoice_number, b.name bank_account, t.notes FROM transactions t
     LEFT JOIN categories c ON c.id=t.category_id LEFT JOIN bank_accounts b ON b.id=t.bank_account_id ORDER BY t.date`).all());
-  sheet('invoices', db.prepare('SELECT direction, number, date, due_date, party, total/100.0 total, payment_method, notes FROM invoices ORDER BY date').all());
+  sheet('invoices', db.prepare('SELECT direction, number, date, due_date, party, total_ht/100.0 total_ht, total_tva/100.0 total_tva, total/100.0 total_ttc, payment_method, notes FROM invoices ORDER BY date').all());
   sheet('bank_accounts', F.listBankAccounts().map((a) => ({ scope: a.scope, name: a.name, bank: a.bank_name, number: a.account_number, opening: a.opening_balance / 100, opening_date: a.opening_date, balance: a.balance / 100 })));
   sheet('bank_movements', db.prepare('SELECT b.name account, m.type, m.date, m.amount/100.0 amount, m.description FROM bank_movements m JOIN bank_accounts b ON b.id=m.bank_account_id ORDER BY m.date').all());
   sheet('categories', db.prepare('SELECT scope, kind, name_ar, name_fr, archived FROM categories').all());

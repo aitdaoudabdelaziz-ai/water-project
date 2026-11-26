@@ -102,6 +102,12 @@ router.put('/transactions/:id', h((req, res) => res.json(F.updateTransaction(id(
 router.delete('/transactions/:id', h((req, res) => res.json(F.deleteTransaction(id(req)))));
 
 // ---------------- Invoices ----------------
+router.get('/tva', h((req, res) => {
+  const y = req.query.year || F.todayMorocco().slice(0, 4);
+  const [from, to] = req.query.from && req.query.to ? [req.query.from, req.query.to] : F.yearRange(y);
+  if (!F.isDate(from) || !F.isDate(to)) throw new F.AppError('invalid_period');
+  res.json({ from, to, ...F.tvaSummary(from, to) });
+}));
 router.get('/invoices', h((req, res) => res.json(F.listInvoices(req.query))));
 router.get('/invoices/:id', h((req, res) => res.json(F.getInvoice(id(req)))));
 router.post('/invoices', h((req, res) => res.json(F.saveInvoice(req.body))));

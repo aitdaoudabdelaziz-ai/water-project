@@ -119,6 +119,28 @@ test('invoices: status, partial payment, no double counting', async () => {
   assert.equal((await api('POST', '/invoices', { direction: 'out', number: 'F-2026-001', date: '2026-03-01', items: [{ quantity: 1, unit_price: 1 }] })).status, 409);
 });
 
+test('TVA: HT / TVA / TTC per line, payments on TTC, TVA summary', async () => {
+  const inv = (await api('POST', '/invoices', { direction: 'out', number: 'F-TVA-1', date: '2026-06-10', party: 'Client TVA',
+    items: [{ description: 'Tournage', quantity: 2, unit_price: 500000, tva_rate: 20 }, { description: 'Transport', quantity: 1, unit_price: 100000, tva_rate: 10 }] })).body;
+  assert.equal(inv.total_ht, 1100000); assert.equal(inv.total_tva, 210000); assert.equal(inv.total, 1310000);
+  assert.deepEqual(inv.tva_breakdown.map((r) => [r.rate, r.base, r.tva]), [[10, 100000, 10000], [20, 1000000, 200000]]);
+  // paying the HT amount leaves the TVA outstanding
+  await api('POST', `/invoices/${inv.id}/pay`, { amount: 1100000, date: '2026-06-15' });
+  const p = (await api('GET', `/invoices/${inv.id}`)).body;
+  assert.equal(p.status, 'partial'); assert.equal(p.remaining, 210000);
+  await api('POST', `/invoices/${inv.id}/pay`, { amount: 210000, date: '2026-06-16' });
+  assert.equal((await api('GET', `/invoices/${inv.id}`)).body.status, 'paid');
+  assert.equal((await api('GET', '/bilan/monthly?scope=company&year=2026&month=6')).body.income, 1310000);
+  // supplier invoice: deductible TVA
+  await api('POST', '/invoices', { direction: 'in', number: 'FR-TVA', date: '2026-06-12', items: [{ quantity: 1, unit_price: 300000, tva_rate: 20 }] });
+  const tv = (await api('GET', '/tva?from=2026-06-01&to=2026-06-30')).body;
+  assert.equal(tv.collected, 210000); assert.equal(tv.deductible, 60000); assert.equal(tv.due, 150000);
+  // invalid rate refused; no rate = 0 %
+  assert.equal((await api('POST', '/invoices', { direction: 'out', number: 'F-TVA-X', date: '2026-06-10', items: [{ quantity: 1, unit_price: 100, tva_rate: 150 }] })).body.error, 'invalid_tva_rate');
+  const r = (await api('GET', '/reports/invoices?from=2026-06-01&to=2026-06-30')).body;
+  assert.equal(r.sections[1].footer.tva, 150000);
+});
+
 test('bank accounts: balances, deposits, withdrawals, transfers, ledger', async () => {
   const cb = (await api('POST', '/bank-accounts', { scope: 'company', name: 'Attijari Pro', bank_name: 'Attijariwafa', account_number: '007780000123456789012345', opening_balance: 1000000, opening_date: '2026-01-01' })).body;
   assert.equal(cb.balance, 1000000); assert.equal(cb.account_number_masked, '•••• 2345');

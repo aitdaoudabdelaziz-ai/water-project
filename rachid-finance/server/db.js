@@ -59,7 +59,9 @@ CREATE TABLE IF NOT EXISTS invoices (
   party TEXT NOT NULL DEFAULT '',
   category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
   payment_method TEXT,
-  total INTEGER NOT NULL DEFAULT 0,
+  total INTEGER NOT NULL DEFAULT 0, -- TTC
+  total_ht INTEGER NOT NULL DEFAULT 0,
+  total_tva INTEGER NOT NULL DEFAULT 0,
   notes TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -72,7 +74,9 @@ CREATE TABLE IF NOT EXISTS invoice_items (
   description TEXT NOT NULL DEFAULT '',
   quantity REAL NOT NULL DEFAULT 1,
   unit_price INTEGER NOT NULL DEFAULT 0,
-  line_total INTEGER NOT NULL DEFAULT 0,
+  line_total INTEGER NOT NULL DEFAULT 0, -- HT
+  tva_rate REAL NOT NULL DEFAULT 0,
+  line_tva INTEGER NOT NULL DEFAULT 0,
   sort INTEGER NOT NULL DEFAULT 0
 );
 
@@ -184,6 +188,7 @@ const DEFAULT_SETTINGS = {
   timezone: 'Africa/Casablanca',
   backup_auto: '1',
   backup_keep: '30',
+  default_tva: '20',
 };
 
 let db = null;
@@ -195,8 +200,27 @@ function open() {
   db.pragma('foreign_keys = ON');
   db.pragma('busy_timeout = 5000');
   db.exec(SCHEMA);
+  migrate();
   seed();
   return db;
+}
+
+// ترقية قواعد البيانات القديمة – migration des bases existantes
+function migrate() {
+  const cols = (t) => db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
+  db.transaction(() => {
+    const inv = cols('invoices');
+    if (!inv.includes('total_ht')) {
+      db.exec('ALTER TABLE invoices ADD COLUMN total_ht INTEGER NOT NULL DEFAULT 0');
+      db.exec('ALTER TABLE invoices ADD COLUMN total_tva INTEGER NOT NULL DEFAULT 0');
+      db.exec('UPDATE invoices SET total_ht = total'); // old invoices: no TVA (HT = TTC)
+    }
+    const it = cols('invoice_items');
+    if (!it.includes('tva_rate')) {
+      db.exec('ALTER TABLE invoice_items ADD COLUMN tva_rate REAL NOT NULL DEFAULT 0');
+      db.exec('ALTER TABLE invoice_items ADD COLUMN line_tva INTEGER NOT NULL DEFAULT 0');
+    }
+  })();
 }
 
 function seed() {

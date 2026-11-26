@@ -61,6 +61,7 @@ function saveSettings(input) {
     for (const k of allowed) if (k in input) {
       let v = str(input[k], 300);
       if (k === 'language' && !['ar', 'fr'].includes(v)) continue;
+      if (k === 'default_tva') { const r = Number(String(v).replace(',', '.')); if (!(r >= 0 && r <= 100)) continue; v = String(r); }
       if (k === 'backup_keep') v = String(Math.min(365, Math.max(1, parseInt(v, 10) || 30)));
       up.run(k, v);
     }
@@ -271,10 +272,10 @@ function monthly(scope, year, month) {
   const [from, to] = monthRange(year, month);
   const s = sums(scope, from, to);
   const list = listTransactions({ scope, from, to, limit: 10000 });
-  const invoices = scope === 'company' ? db().prepare(`SELECT DISTINCT i.id, i.number, i.direction, i.party, i.total, i.date
+  const invoices = scope === 'company' ? db().prepare(`SELECT DISTINCT i.id, i.number, i.direction, i.party, i.total, i.total_ht, i.total_tva, i.date
       FROM invoices i JOIN transactions t ON t.invoice_id = i.id WHERE t.date BETWEEN ? AND ?
-      UNION SELECT i.id, i.number, i.direction, i.party, i.total, i.date FROM invoices i WHERE i.date BETWEEN ? AND ?
-      ORDER BY 6`).all(from, to, from, to).map(decorateInvoice) : [];
+      UNION SELECT i.id, i.number, i.direction, i.party, i.total, i.total_ht, i.total_tva, i.date FROM invoices i WHERE i.date BETWEEN ? AND ?
+      ORDER BY 8`).all(from, to, from, to).map(decorateInvoice) : [];
   return { scope, year: Number(year), month: Number(month), from, to, ...s, categories: byCategory(scope, from, to), transactions: list.rows, invoices };
 }
 
@@ -334,6 +335,8 @@ function getInvoice(id) {
   if (!i) throw new AppError('not_found', 404);
   const out = decorateInvoice(i);
   out.items = db().prepare('SELECT * FROM invoice_items WHERE invoice_id = ? ORDER BY sort, id').all(id);
+  out.tva_breakdown = db().prepare(`SELECT tva_rate rate, SUM(line_total) base, SUM(line_tva) tva FROM invoice_items
+    WHERE invoice_id = ? GROUP BY tva_rate ORDER BY tva_rate`).all(id);
   out.payments = db().prepare(TX_SELECT + ' WHERE t.invoice_id = ? ORDER BY t.date').all(id);
   out.documents = db().prepare('SELECT id, original_name, mime, size, doc_type, date FROM documents WHERE invoice_id = ?').all(id);
   return out;
@@ -356,7 +359,10 @@ function normItems(items) {
     const quantity = Number(it.quantity);
     if (!(quantity > 0) || quantity > 1e7) throw new AppError('invalid_quantity');
     const unit_price = cents(it.unit_price, 'unit_price', true);
-    return { description: str(it.description, 300), quantity, unit_price, line_total: Math.round(quantity * unit_price), sort: k };
+    const tva_rate = it.tva_rate == null || it.tva_rate === '' ? 0 : Number(String(it.tva_rate).replace(',', '.'));
+    if (!(tva_rate >= 0 && tva_rate <= 100)) throw new AppError('invalid_tva_rate');
+    const line_total = Math.round(quantity * unit_price); // HT
+    return { description: str(it.description, 300), quantity, unit_price, line_total, tva_rate, line_tva: Math.round((line_total * tva_rate) / 100), sort: k };
   });
 }
 function saveInvoice(b, id = null) {
@@ -364,30 +370,32 @@ function saveInvoice(b, id = null) {
   const number = str(b.number, 60);
   if (!number) throw new AppError('invalid_number');
   const items = normItems(b.items);
-  const total = items.reduce((a, it) => a + it.line_total, 0);
+  const total_ht = items.reduce((a, it) => a + it.line_total, 0);
+  const total_tva = items.reduce((a, it) => a + it.line_tva, 0);
+  const total = total_ht + total_tva; // TTC: amount actually paid
   if (total <= 0) throw new AppError('invalid_total');
   if (id && invoicePaid(id) > total) throw new AppError('invoice_total_below_paid');
   const row = {
     direction, number, date: needDate(b.date), due_date: b.due_date ? needDate(b.due_date, 'due_date') : null,
     party: str(b.party, 150), category_id: checkCategory(optId(b.category_id), 'company', dirKind(direction)),
     payment_method: b.payment_method ? oneOf(b.payment_method, METHODS, 'payment_method') : null,
-    total, notes: str(b.notes, 2000),
+    total, total_ht, total_tva, notes: str(b.notes, 2000),
   };
   const run = db().transaction(() => {
     const dup = db().prepare('SELECT id FROM invoices WHERE direction = ? AND number = ? AND id IS NOT ?').get(direction, number, id);
     if (dup) throw new AppError('invoice_number_exists', 409);
     if (id) {
       db().prepare(`UPDATE invoices SET number=@number, date=@date, due_date=@due_date, party=@party, category_id=@category_id,
-        payment_method=@payment_method, total=@total, notes=@notes, updated_at=datetime('now') WHERE id=@id`).run({ ...row, id });
+        payment_method=@payment_method, total=@total, total_ht=@total_ht, total_tva=@total_tva, notes=@notes, updated_at=datetime('now') WHERE id=@id`).run({ ...row, id });
       db().prepare('DELETE FROM invoice_items WHERE invoice_id = ?').run(id);
       // keep the invoice number in linked payments in sync
       db().prepare('UPDATE transactions SET invoice_number = ? WHERE invoice_id = ?').run(number, id);
     } else {
-      id = db().prepare(`INSERT INTO invoices (direction, number, date, due_date, party, category_id, payment_method, total, notes)
-        VALUES (@direction,@number,@date,@due_date,@party,@category_id,@payment_method,@total,@notes)`).run(row).lastInsertRowid;
+      id = db().prepare(`INSERT INTO invoices (direction, number, date, due_date, party, category_id, payment_method, total, total_ht, total_tva, notes)
+        VALUES (@direction,@number,@date,@due_date,@party,@category_id,@payment_method,@total,@total_ht,@total_tva,@notes)`).run(row).lastInsertRowid;
     }
-    const ins = db().prepare('INSERT INTO invoice_items (invoice_id, description, quantity, unit_price, line_total, sort) VALUES (?,?,?,?,?,?)');
-    for (const it of items) ins.run(id, it.description, it.quantity, it.unit_price, it.line_total, it.sort);
+    const ins = db().prepare('INSERT INTO invoice_items (invoice_id, description, quantity, unit_price, line_total, tva_rate, line_tva, sort) VALUES (?,?,?,?,?,?,?,?)');
+    for (const it of items) ins.run(id, it.description, it.quantity, it.unit_price, it.line_total, it.tva_rate, it.line_tva, it.sort);
     // optional immediate payment
     if (b.pay_now) {
       const remaining = total - invoicePaid(id);
@@ -416,6 +424,16 @@ function deleteInvoice(id) {
   // payments remain as real cash movements but are unlinked (ON DELETE SET NULL)
   db().prepare('DELETE FROM invoices WHERE id = ?').run(id);
   return { ok: true };
+}
+
+// TVA collectée (factures émises) / déductible (factures reçues) sur une période, selon la date de facture
+function tvaSummary(from, to) {
+  const rows = db().prepare(`SELECT i.direction, it.tva_rate rate, SUM(it.line_total) base, SUM(it.line_tva) tva
+    FROM invoice_items it JOIN invoices i ON i.id = it.invoice_id WHERE i.date BETWEEN ? AND ?
+    GROUP BY i.direction, it.tva_rate ORDER BY i.direction DESC, it.tva_rate`).all(from, to);
+  const sum = (d) => rows.filter((r) => r.direction === d).reduce((a, r) => a + r.tva, 0);
+  const collected = sum('out'), deductible = sum('in');
+  return { rows, collected, deductible, due: collected - deductible };
 }
 
 // ---------- bank ----------
@@ -521,6 +539,6 @@ module.exports = {
   listCategories, createCategory, updateCategory, deleteCategory,
   getTransaction, createTransaction, updateTransaction, deleteTransaction, listTransactions,
   monthly, annual, years, dashboard, sums, byCategory,
-  listInvoices, getInvoice, saveInvoice, payInvoice, deleteInvoice, invoiceStatus,
+  listInvoices, getInvoice, saveInvoice, tvaSummary, payInvoice, deleteInvoice, invoiceStatus,
   listBankAccounts, getBankAccount, saveBankAccount, deleteBankAccount, addMovement, transfer, deleteMovement, ledger, accountBalance,
 };

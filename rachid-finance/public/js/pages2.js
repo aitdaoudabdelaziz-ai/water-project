@@ -16,6 +16,8 @@ export async function invoicesPage(el, q) {
   const status = q.status || '';
   let list = await GET('/invoices' + qs({ direction: dir, q: q.q || '', status: status === 'open' ? '' : status }));
   if (status === 'open') list = list.filter((i) => i.status !== 'paid');
+  const tvaYear = Number(q.tva_year) || cy();
+  const tv = await GET('/tva' + qs({ year: tvaYear }));
   const sum = (d, k) => list.filter((i) => i.direction === d).reduce((a, i) => a + i[k], 0);
   const link = (o) => '#/company/invoices' + qs({ direction: dir, status, q: q.q || '', ...o });
   el.innerHTML = `
@@ -28,16 +30,22 @@ export async function invoicesPage(el, q) {
       ${kpi('inv_in_pl', sum('in', 'total'), 'blue', `${esc(t('paid'))}: ${moneyHtml(sum('in', 'paid'))}`, 'down')}
       ${kpi('payables', sum('in', 'remaining'), 'neg', '', 'invoice')}
     </div>
+    <div class="sum-strip tva-strip">
+      <div><span>${L('tva_collected')} · ${tvaYear}</span><b class="num" dir="ltr">${money(tv.collected)}</b></div>
+      <div><span>${L('tva_deductible')}</span><b class="num" dir="ltr">${money(tv.deductible)}</b></div>
+      <div class="${tv.due > 0 ? 'neg' : 'pos'}"><span>${L(tv.due >= 0 ? 'tva_due' : 'tva_credit')}</span><b class="num" dir="ltr">${money(Math.abs(tv.due))}</b></div>
+      <div><a class="btn ghost sm" href="#/reports?type=invoices&year=${tvaYear}">${icon('chart', 16)} ${esc(t('tva_report'))}</a></div>
+    </div>
     <div class="toolbar card">
       <div class="seg sm">${[['', 'all'], ['out', 'inv_out'], ['in', 'inv_in']].map(([v, k]) => `<a class="${dir === v ? 'on' : ''}" href="${link({ direction: v })}">${esc(t(k))}</a>`).join('')}</div>
       <div class="seg sm">${[['', 'all'], ['open', 'remaining'], ['unpaid', 'st_unpaid'], ['partial', 'st_partial'], ['paid', 'st_paid']].map(([v, k]) => `<a class="${status === v ? 'on' : ''}" href="${link({ status: v })}">${esc(t(k))}</a>`).join('')}</div>
       <form class="tb-filters" id="flt"><input name="q" value="${esc(q.q || '')}" placeholder="${esc(t('invoice_number'))}, ${esc(t('client_or_supplier'))}…"><button class="btn ghost sm">${icon('search', 16)}</button></form>
     </div>
-    <section class="card flush">${list.length ? `<table class="tbl inv-tbl"><thead><tr><th>${L('invoice_number')}</th><th>${L('issue_date')}</th><th>${L('type')}</th><th>${L('client_or_supplier')}</th>
-      <th class="r">${L('total')}</th><th class="r hide-sm">${L('paid')}</th><th class="r hide-sm">${L('remaining')}</th><th>${L('status')}</th></tr></thead>
+    <section class="card flush">${list.length ? `<div class="tbl-wrap"><table class="tbl inv-tbl"><thead><tr><th>${L('invoice_number')}</th><th>${L('issue_date')}</th><th>${L('type')}</th><th>${L('client_or_supplier')}</th>
+      <th class="r hide-md">${L('ht_short')}</th><th class="r hide-md">${L('tva_short')}</th><th class="r">${L('ttc_short')}</th><th class="r hide-sm">${L('paid')}</th><th class="r hide-sm">${L('remaining')}</th><th>${L('status')}</th></tr></thead>
       <tbody>${list.map((i) => `<tr class="clickable" data-id="${i.id}"><td class="mono">${esc(i.number)}${i.doc_count ? ' ' + icon('clip', 13) : ''}</td><td class="nowrap">${fdate(i.date)}</td>
         <td><span class="chip ${i.direction === 'out' ? 'pos' : 'neg'}">${esc(t(i.direction === 'out' ? 'inv_out' : 'inv_in'))}</span></td><td>${esc(i.party)}</td>
-        <td class="r">${moneyHtml(i.total)}</td><td class="r hide-sm">${moneyHtml(i.paid)}</td><td class="r hide-sm">${moneyHtml(i.remaining)}</td><td>${statusBadge(i.status)}</td></tr>`).join('')}</tbody></table>` : empty()}</section>`;
+        <td class="r hide-md">${moneyHtml(i.total_ht)}</td><td class="r hide-md">${moneyHtml(i.total_tva)}</td><td class="r">${moneyHtml(i.total)}</td><td class="r hide-sm">${moneyHtml(i.paid)}</td><td class="r hide-sm">${moneyHtml(i.remaining)}</td><td>${statusBadge(i.status)}</td></tr>`).join('')}</tbody></table></div>` : empty()}</section>`;
   on(el, 'click', '[data-newinv]', async (e, b) => { if (await invoiceForm({ direction: b.dataset.newinv })) reroute(); });
   on(el, 'click', 'tr[data-id]', (e, r) => invoiceView(Number(r.dataset.id)));
   $('#flt', el).addEventListener('submit', (e) => { e.preventDefault(); go(link({ q: e.target.q.value })); });
@@ -55,13 +63,16 @@ async function suggestNumber(direction) {
 
 async function invoiceForm({ direction, inv = null }) {
   const kind = direction === 'out' ? 'income' : 'expense';
-  const v = inv || { direction, number: await suggestNumber(direction), date: state.today, items: [{ description: '', quantity: 1, unit_price: '' }], payment_method: 'transfer' };
+  const defTva = Number(state.settings.default_tva ?? 20);
+  const v = inv || { direction, number: await suggestNumber(direction), date: state.today, items: [{ description: '', quantity: 1, unit_price: '', tva_rate: defTva }], payment_method: 'transfer' };
+  const rates = [...new Set([0, 7, 10, 14, 20, defTva, ...v.items.map((it) => Number(it.tva_rate ?? defTva))])].sort((a, b) => a - b);
   const banks = state.banks.filter((b) => b.scope === 'company' && !b.archived);
   const form = document.createElement('form');
   form.className = 'grid2 inv-form';
   const itemRow = (it = {}) => `<tr class="it"><td><input name="it_desc" value="${esc(it.description || '')}" placeholder="${esc(t('item_desc'))}"></td>
     <td><input name="it_qty" inputmode="decimal" value="${esc(it.quantity ?? 1)}" dir="ltr" class="qty"></td>
     <td><input name="it_price" inputmode="decimal" value="${esc(it.unit_price === '' ? '' : centsToInput(it.unit_price))}" dir="ltr" placeholder="0,00"></td>
+    <td><select name="it_tva" class="tva">${rates.map((r) => `<option value="${r}" ${Number(it.tva_rate ?? defTva) === r ? 'selected' : ''}>${String(r).replace('.', ',')} %</option>`).join('')}</select></td>
     <td class="r lt num" dir="ltr"></td><td><button type="button" class="icon-btn rm">${icon('x', 16)}</button></td></tr>`;
   form.innerHTML = `
     <div class="scope-banner sc-company full">${icon('invoice', 18)} ${L(direction === 'out' ? 'inv_out' : 'inv_in')}</div>
@@ -72,24 +83,27 @@ async function invoiceForm({ direction, inv = null }) {
     ${field('category', `<select name="category_id">${options(cats('company', kind).map((c) => [c.id, catName(c)]), v.category_id, { empty: '— ' + t('uncategorized') + ' —' })}</select>`)}
     ${field('payment_method', `<select name="payment_method">${pmOptions(v.payment_method || 'transfer')}</select>`)}
     <div class="field full"><span class="flabel">${L('items')}</span>
-      <div class="tbl-wrap"><table class="items"><thead><tr><th>${esc(t('item_desc'))}</th><th>${esc(t('qty'))}</th><th>${esc(t('unit_price'))}</th><th>${esc(t('line_total'))}</th><th></th></tr></thead>
+      <div class="tbl-wrap"><table class="items"><thead><tr><th>${esc(t('item_desc'))}</th><th>${esc(t('qty'))}</th><th>${esc(t('unit_price'))} HT</th><th>TVA</th><th>${esc(t('line_total'))} HT</th><th></th></tr></thead>
       <tbody>${v.items.map(itemRow).join('')}</tbody></table></div>
       <div class="items-foot"><button type="button" class="btn ghost sm" id="addl">${icon('plus', 16)} ${esc(t('add_line'))}</button>
-      <div class="inv-total"><span>${L('total')}</span><b id="tot" class="num" dir="ltr"></b></div></div></div>
+      <div class="inv-totals"><div><span>${L('total_ht')}</span><b id="tht" class="num" dir="ltr"></b></div>
+        <div><span>${L('tva')}</span><b id="ttva" class="num" dir="ltr"></b></div>
+        <div class="inv-total"><span>${L('total_ttc')}</span><b id="tot" class="num" dir="ltr"></b></div></div></div></div>
     ${field('notes', `<textarea name="notes" rows="2">${esc(v.notes || '')}</textarea>`, { full: true })}
     ${inv ? '' : `<label class="check full"><input type="checkbox" name="pay_now"> ${esc(LL('pay_now'))}</label>
       <div class="pay-now-box full grid2" hidden>${field('bank_account', `<select name="pay_bank">${options(banks.map((b) => [b.id, b.name]), '', { empty: '— ' + t('none') + ' —' })}</select>`)}
       ${field('date', `<input type="date" name="pay_date" value="${esc(state.today)}">`)}</div>`}
     <div class="field full"><span class="flabel">${L('attachments')}</span><label class="file-drop">${icon('upload', 18)} <span>${esc(LL('attach'))}</span><input type="file" multiple accept="application/pdf,image/*"></label><small class="hint file-names"></small></div>`;
   const recalc = () => {
-    let tot = 0;
+    let ht = 0, tva = 0;
     $$('tr.it', form).forEach((r) => {
       const qn = Number(String($('[name=it_qty]', r).value).replace(',', '.')) || 0;
       const p = toCents($('[name=it_price]', r).value) || 0;
-      const lt = Math.round(qn * p); tot += lt;
+      const lt = Math.round(qn * p); ht += lt;
+      tva += Math.round((lt * Number($('[name=it_tva]', r).value)) / 100);
       $('.lt', r).textContent = money(lt, { cur: false });
     });
-    $('#tot', form).textContent = money(tot);
+    $('#tht', form).textContent = money(ht); $('#ttva', form).textContent = money(tva); $('#tot', form).textContent = money(ht + tva);
   };
   form.addEventListener('input', recalc);
   $('#addl', form).onclick = () => { $('tbody', form).insertAdjacentHTML('beforeend', itemRow()); recalc(); };
@@ -103,7 +117,7 @@ async function invoiceForm({ direction, inv = null }) {
     { label: L('save'), cls: 'primary', onClick: async () => {
       if (!form.reportValidity()) return false;
       const d = formData(form);
-      const items = $$('tr.it', form).map((r) => ({ description: $('[name=it_desc]', r).value, quantity: Number(String($('[name=it_qty]', r).value).replace(',', '.')), unit_price: toCents($('[name=it_price]', r).value) || 0 }))
+      const items = $$('tr.it', form).map((r) => ({ description: $('[name=it_desc]', r).value, quantity: Number(String($('[name=it_qty]', r).value).replace(',', '.')), unit_price: toCents($('[name=it_price]', r).value) || 0, tva_rate: Number($('[name=it_tva]', r).value) }))
         .filter((it) => it.description || it.unit_price);
       const body = { direction, number: d.number, party: d.party, date: d.date, due_date: d.due_date, category_id: d.category_id, payment_method: d.payment_method, notes: d.notes, items };
       if (d.pay_now) body.pay_now = { date: d.pay_date, bank_account_id: d.pay_bank || null, payment_method: d.payment_method };
@@ -130,9 +144,12 @@ async function invoiceView(id) {
       <div class="iv-st">${statusBadge(i.status)}<small>${esc(LL('invoice_status_hint'))}</small></div></div>
     <dl class="iv-meta"><div><dt>${L('issue_date')}</dt><dd>${fdate(i.date)}</dd></div><div><dt>${L('due_date')}</dt><dd>${fdate(i.due_date) || '—'}</dd></div>
       <div><dt>${L('category')}</dt><dd>${esc(i.category_ar ? (state.lang === 'ar' ? i.category_ar : i.category_fr) : '—')}</dd></div><div><dt>${L('payment_method')}</dt><dd>${i.payment_method ? esc(t('pm_' + i.payment_method)) : '—'}</dd></div></dl>
-    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>${L('item_desc')}</th><th class="r">${L('qty')}</th><th class="r">${L('unit_price')}</th><th class="r">${L('line_total')}</th></tr></thead>
-      <tbody>${i.items.map((it) => `<tr><td>${esc(it.description)}</td><td class="r">${it.quantity}</td><td class="r">${moneyHtml(it.unit_price)}</td><td class="r">${moneyHtml(it.line_total)}</td></tr>`).join('')}</tbody></table></div>
-    <div class="iv-tot"><div><span>${L('total')}</span><b>${moneyHtml(i.total)}</b></div><div class="pos"><span>${L('paid')}</span><b>${moneyHtml(i.paid)}</b></div><div class="neg"><span>${L('remaining')}</span><b>${moneyHtml(i.remaining)}</b></div></div>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>${L('item_desc')}</th><th class="r">${L('qty')}</th><th class="r">${L('unit_price')}</th><th class="r">TVA</th><th class="r">${L('total_ht')}</th></tr></thead>
+      <tbody>${i.items.map((it) => `<tr><td>${esc(it.description)}</td><td class="r">${it.quantity}</td><td class="r">${moneyHtml(it.unit_price)}</td><td class="r nowrap">${String(it.tva_rate).replace('.', ',')} %</td><td class="r">${moneyHtml(it.line_total)}</td></tr>`).join('')}</tbody>
+      <tfoot><tr><td colspan="4">${esc(LL('total_ht'))}</td><td class="r">${moneyHtml(i.total_ht)}</td></tr>
+      ${i.tva_breakdown.filter((b) => b.tva > 0 || i.tva_breakdown.length > 1).map((b) => `<tr><td colspan="4">TVA ${String(b.rate).replace('.', ',')} % <small class="muted">(${esc(t('tva_base'))} ${moneyHtml(b.base)})</small></td><td class="r">${moneyHtml(b.tva)}</td></tr>`).join('')}
+      <tr><td colspan="4">${esc(LL('total_ttc'))}</td><td class="r">${moneyHtml(i.total)}</td></tr></tfoot></table></div>
+    <div class="iv-tot"><div><span>${L('total_ttc')}</span><b>${moneyHtml(i.total)}</b></div><div class="pos"><span>${L('paid')}</span><b>${moneyHtml(i.paid)}</b></div><div class="neg"><span>${L('remaining')}</span><b>${moneyHtml(i.remaining)}</b></div></div>
     ${i.notes ? `<p class="hint">${esc(i.notes)}</p>` : ''}
     <h4>${L('payments')}</h4><div id="pays"></div>
     ${i.documents.length ? `<h4>${L('attachments')}</h4><div class="att-list">${i.documents.map((d) => `<a class="att" href="/api/documents/${d.id}/file" target="_blank" rel="noopener">${icon('clip', 14)} ${esc(d.original_name)}</a>`).join('')}</div>` : ''}`;
@@ -159,10 +176,12 @@ function printInvoice(i) {
     <header class="pd-head"><div><h1>${esc(s.trade_name || 'RACHID FINANCE')}</h1><p>${esc(s.company_name)}<br>${esc(s.address)}<br>${esc(s.phone)} ${esc(s.email)}</p></div>
       <div class="pd-title"><h2>${i.direction === 'out' ? 'فاتورة · FACTURE' : 'فاتورة مورد · FACTURE FOURNISSEUR'}</h2><p class="mono">N° ${esc(i.number)}</p><p>${fdate(i.date)}${i.due_date ? ` → ${fdate(i.due_date)}` : ''}</p></div></header>
     <div class="pd-party"><small>${i.direction === 'out' ? 'الزبون · Client' : 'المورد · Fournisseur'}</small><b>${esc(i.party)}</b></div>
-    <table class="pd-tbl"><thead><tr><th>الوصف · Désignation</th><th>الكمية · Qté</th><th>ثمن الوحدة · P.U.</th><th>المجموع · Total</th></tr></thead>
-    <tbody>${i.items.map((it) => `<tr><td>${esc(it.description)}</td><td class="r">${it.quantity}</td><td class="r num">${money(it.unit_price)}</td><td class="r num">${money(it.line_total)}</td></tr>`).join('')}</tbody>
-    <tfoot><tr><td colspan="3">المبلغ الإجمالي · Montant total</td><td class="r num">${money(i.total)}</td></tr>
-      <tr><td colspan="3">المؤدى · Payé</td><td class="r num">${money(i.paid)}</td></tr><tr><td colspan="3">المتبقي · Reste à payer</td><td class="r num">${money(i.remaining)}</td></tr></tfoot></table>
+    <table class="pd-tbl"><thead><tr><th>الوصف · Désignation</th><th class="r">الكمية · Qté</th><th class="r">ثمن الوحدة · P.U. HT</th><th class="r">TVA</th><th class="r">المجموع · Total HT</th></tr></thead>
+    <tbody>${i.items.map((it) => `<tr><td>${esc(it.description)}</td><td class="r">${it.quantity}</td><td class="r">${moneyHtml(it.unit_price)}</td><td class="r">${String(it.tva_rate).replace('.', ',')} %</td><td class="r">${moneyHtml(it.line_total)}</td></tr>`).join('')}</tbody>
+    <tfoot><tr><td colspan="4">المجموع دون احتساب الرسوم · Total HT</td><td class="r">${moneyHtml(i.total_ht)}</td></tr>
+      ${i.tva_breakdown.map((b) => `<tr class="sub"><td colspan="4">الضريبة على القيمة المضافة · TVA ${String(b.rate).replace('.', ',')} % <small>(الأساس · base ${moneyHtml(b.base)})</small></td><td class="r">${moneyHtml(b.tva)}</td></tr>`).join('')}
+      <tr class="ttc"><td colspan="4">المجموع مع احتساب الرسوم · Total TTC</td><td class="r">${moneyHtml(i.total)}</td></tr>
+      <tr class="sub"><td colspan="4">المؤدى · Payé</td><td class="r">${moneyHtml(i.paid)}</td></tr><tr class="sub"><td colspan="4">المتبقي · Reste à payer (TTC)</td><td class="r">${moneyHtml(i.remaining)}</td></tr></tfoot></table>
     <p class="pd-status">${esc(LL('st_' + i.status))}${i.payment_method ? ` · ${esc(LL('pm_' + i.payment_method))}` : ''}</p>
     ${i.notes ? `<p>${esc(i.notes)}</p>` : ''}
     <footer class="pd-foot">${[s.ice && 'ICE: ' + s.ice, s.if_number && 'IF: ' + s.if_number, s.rc && 'RC: ' + s.rc].filter(Boolean).map(esc).join(' · ')}<br>RACHID FINANCE — ${esc(t('slogan'))}</footer></div>`);
@@ -437,6 +456,7 @@ export async function settingsPage(el) {
       ${field('ice', inp('ice', 'dir="ltr"'))}${field('if_number', inp('if_number', 'dir="ltr"'))}${field('rc', inp('rc', 'dir="ltr"'))}</div>
       <h2>${icon('gear')} ${L('preferences')}</h2><div class="grid2">
       ${field('language', `<select name="language">${options([['ar', 'العربية (+ Français)'], ['fr', 'Français (+ العربية)']], s.language)}</select>`)}
+      ${field('default_tva', `<select name="default_tva">${options([0, 7, 10, 14, 20].map((r) => [r, r + ' %']), Number(s.default_tva ?? 20))}</select>`, { hint: esc(LL('default_tva_hint')) })}
       ${field('currency', `<select name="currency">${options([['DH', 'DH – درهم مغربي'], ['MAD', 'MAD']], s.currency)}</select>`)}
       ${field('date_format', `<input value="jj/mm/aaaa – يوم/شهر/سنة" readonly>`)}${field('timezone', '<input value="Africa/Casablanca (Maroc – المغرب)" readonly dir="ltr">')}</div>
       <div class="form-actions"><button class="btn primary">${L('save')}</button></div></form>
