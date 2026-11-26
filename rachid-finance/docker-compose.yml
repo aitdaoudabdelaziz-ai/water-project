@@ -1,0 +1,10 @@
+services:
+  rachid-finance:
+    build: .
+    restart: unless-stopped
+    ports: ["3000:3000"]
+    environment:
+      RF_SECURE_COOKIE: "1"      # set to "0" if you open it over plain http (local network)
+      RF_TRUST_PROXY: "1"        # behind Caddy / Nginx
+    volumes:
+      - ./data:/data
