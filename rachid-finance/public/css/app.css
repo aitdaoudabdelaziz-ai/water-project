@@ -364,6 +364,14 @@ details summary { cursor: pointer; margin: 12px 0 6px; font-weight: 600; font-si
 .auth-err { color: var(--red-d); min-height: 1.4em; margin: 0; font-size: 13.5px; }
 .auth-slogan { color: var(--muted-2); font-size: 12px; margin: 0; }
 
+/* phone app */
+.auth-restore { text-align: start; border-top: 1px solid var(--line); padding-top: 10px; display: grid; gap: 8px; }
+.auth-restore summary { font-size: 13.5px; color: var(--blue); }
+.auth-restore[open] { display: grid; }
+.img-viewer { position: fixed; inset: 0; z-index: 300; background: rgba(0,0,0,.92); display: grid; place-items: center; padding: 12px; }
+.img-viewer img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.img-viewer button { position: absolute; top: calc(12px + env(safe-area-inset-top)); inset-inline-end: 12px; width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgba(255,255,255,.15); color: #fff; font-size: 20px; }
+
 /* ============== Responsive ============== */
 @media (max-width: 1180px) {
   .kpis4 { grid-template-columns: repeat(2, 1fr); }

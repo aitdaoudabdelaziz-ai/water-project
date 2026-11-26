@@ -93,6 +93,7 @@ export async function download(url, fallbackName) {
   } catch (e) { toast(errMsg(e), 'error'); }
 }
 export function saveBlob(blob, name) {
+  if (window.RFSave) return window.RFSave(blob, name); // Android app: save + share sheet
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove();

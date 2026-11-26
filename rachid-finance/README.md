@@ -99,8 +99,10 @@ test/            tests de l'API (node --test)
 ```
 L'export PDF passe par l'impression du navigateur (« Enregistrer en PDF »), sur une mise en page A4 dédiée. C'est ce qui garantit un rendu correct de l'arabe.
 
+### Application Android autonome
+Le dossier [`mobile/`](mobile/README.md) produit un APK qui fonctionne **sans serveur** : base de données chiffrée sur le téléphone, même logique de calcul, sauvegardes compatibles avec le serveur.
+
 ### Évolutions possibles
 - Numérotation des factures personnalisable
-- Application Android (Capacitor) à partir de la même PWA
 - Connexion bancaire directe, si une API bancaire marocaine sûre devient disponible
 - Rappels d'échéance des factures

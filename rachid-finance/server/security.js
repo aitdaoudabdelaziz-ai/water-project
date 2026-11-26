@@ -40,6 +40,7 @@ function encryptText(s) {
 }
 function decryptText(s) {
   if (!s) return '';
+  if (s.startsWith('plain:')) return s.slice(6); // written by the Android app
   try { return decryptBuffer(Buffer.from(s, 'base64')).toString('utf8'); } catch { return ''; }
 }
 

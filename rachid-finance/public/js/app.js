@@ -134,7 +134,24 @@ async function authPage() {
       <button class="btn primary block" type="submit">${L(setup ? 'start' : 'login')}</button>
       <p class="auth-err" id="err" role="alert"></p>
       <p class="auth-slogan">${esc(t('slogan'))}</p>
+      ${setup && st.mobile ? `<details class="auth-restore"><summary>${L('restore_first')}</summary>
+        <p class="hint">${esc(LL('restore_first_help'))}</p>
+        <input type="file" id="rs-file" accept=".rfbackup,application/octet-stream">
+        <input type="password" id="rs-pass" placeholder="${esc(t('backup_password'))}" dir="ltr">
+        <button type="button" class="btn ghost block" id="rs-go">${L('backup_restore')}</button></details>` : ''}
     </form><div id="toasts"></div></div>`;
+  const rs = $('#rs-go');
+  if (rs) rs.onclick = async () => {
+    const f = $('#rs-file').files[0];
+    if (!f) { $('#err').textContent = errMsg({ error: 'file_required' }); return; }
+    const fd = new FormData(); fd.append('file', f); fd.append('password', $('#rs-pass').value);
+    rs.disabled = true; $('#err').textContent = '…';
+    try {
+      await api('POST', '/backups/restore', undefined, { form: fd });
+      await api('POST', '/auth/login', { password: $('#rs-pass').value });
+      history.replaceState(null, '', '#/'); await boot();
+    } catch (er) { $('#err').textContent = errMsg(er); rs.disabled = false; }
+  };
   $('#auth').addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target));
@@ -157,5 +174,5 @@ async function boot() {
 }
 
 addEventListener('hashchange', () => { if (location.hash === '#/login') authPage(); else route(); });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+if ('serviceWorker' in navigator && !window.RF_MOBILE) navigator.serviceWorker.register('/sw.js').catch(() => {});
 if (location.hash === '#/login') authPage(); else boot();

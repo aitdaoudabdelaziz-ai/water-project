@@ -1,0 +1,7 @@
+{
+  "appId": "ma.rachid.finance",
+  "appName": "Rachid Finance",
+  "webDir": "www",
+  "android": { "allowMixedContent": false, "captureInput": true, "webContentsDebuggingEnabled": false },
+  "server": { "androidScheme": "https" }
+}
