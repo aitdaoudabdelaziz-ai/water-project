@@ -244,3 +244,12 @@ test('encrypted backup export + restore, password change', async () => {
   assert.equal((await api('POST', '/auth/login', { password: 'secret-pass-1' })).status, 401);
   assert.equal((await api('POST', '/auth/login', { password: 'new-password-2' })).status, 200);
 });
+
+test('dashboard: previous periods for change %', async () => {
+  const d = (await api('GET', '/dashboard?year=2026&month=2')).body;
+  assert.deepEqual(d.prev_month, { year: 2026, month: 1 });
+  assert.equal(d.company.prev_month.income, (await api('GET', '/bilan/monthly?scope=company&year=2026&month=1')).body.income);
+  assert.equal(d.company.prev_year.income, 0);
+  assert.equal(typeof d.tva.due, 'number');
+  assert.deepEqual((await api('GET', '/dashboard?year=2026&month=1')).body.prev_month, { year: 2025, month: 12 });
+});

@@ -3,7 +3,7 @@ import {
   state, t, L, LL, esc, money, moneyHtml, toCents, fdate, GET, qs, $, on, icon, options, cats, catName, monthName,
   monthPair, yearOptions, monthOptions, PM, field, download, saveBlob, today,
 } from './core.js';
-import { kpi, tone, pageHead, empty, txTable, txForm, periodBar, barChart, lineChart, shortMonths, colors, catBreakdown, statusBadge } from './components.js';
+import { kpi, delta, tone, pageHead, empty, txTable, txForm, periodBar, barChart, lineChart, shortMonths, colors, catBreakdown, statusBadge } from './components.js';
 import { reroute } from './app.js';
 
 const cur = () => { const d = state.today || today(); return { y: Number(d.slice(0, 4)), m: Number(d.slice(5, 7)) }; };
@@ -17,6 +17,11 @@ export async function dashboard(el, m, q) {
   const d = await GET('/dashboard' + qs({ year, month }));
   const P = (s) => d[s][mode];
   const [mAr, mFr] = monthPair(month);
+  const PV = (s) => d[s][mode === 'month' ? 'prev_month' : 'prev_year'];
+  const vsLabel = `${t('vs')} ${mode === 'month' ? `${monthName(d.prev_month.month)} ${d.prev_month.year}` : year - 1}`;
+  const ops = (o) => o.income_count + o.expense_count;
+  const opsNow = ops(P('company')) + ops(P('personal')), opsPrev = ops(PV('company')) + ops(PV('personal'));
+  const bankTotal = d.banks.filter((b) => !b.archived).reduce((a, b) => a + b.balance, 0);
   const periodLabel = mode === 'month' ? (state.lang === 'ar' ? `${mAr} ${year}` : `${mFr} ${year}`) : String(year);
   el.innerHTML = `
     ${pageHead('dashboard', { sub: `${esc(t('slogan'))}` , actions: `
@@ -25,10 +30,10 @@ export async function dashboard(el, m, q) {
         <a class="${mode === 'year' ? 'on' : ''}" href="#/?view=year&year=${year}&month=${month}">${L('view_year')}</a></div>
       <div class="pb-slot"></div>` })}
     <div class="kpis4">
-      ${kpi('company_total_income', P('company').income, 'pos', `${esc(periodLabel)} · ${P('company').income_count} ${esc(t('ops'))}`, 'building')}
-      ${kpi('company_total_expense', P('company').expense, 'neg', `${esc(periodLabel)} · ${P('company').expense_count} ${esc(t('ops'))}`, 'building')}
-      ${kpi('personal_total_income', P('personal').income, 'pos', `${esc(periodLabel)} · ${P('personal').income_count} ${esc(t('ops'))}`, 'user')}
-      ${kpi('personal_total_expense', P('personal').expense, 'neg', `${esc(periodLabel)} · ${P('personal').expense_count} ${esc(t('ops'))}`, 'user')}
+      ${kpi('company_total_income', P('company').income, 'pos', `${P('company').income_count} ${esc(t('ops'))} · ${esc(vsLabel)}`, 'building', delta(P('company').income, PV('company').income, true, vsLabel))}
+      ${kpi('company_total_expense', P('company').expense, 'neg', `${P('company').expense_count} ${esc(t('ops'))} · ${esc(vsLabel)}`, 'building', delta(P('company').expense, PV('company').expense, false, vsLabel))}
+      ${kpi('personal_total_income', P('personal').income, 'pos', `${P('personal').income_count} ${esc(t('ops'))} · ${esc(vsLabel)}`, 'user', delta(P('personal').income, PV('personal').income, true, vsLabel))}
+      ${kpi('personal_total_expense', P('personal').expense, 'neg', `${P('personal').expense_count} ${esc(t('ops'))} · ${esc(vsLabel)}`, 'user', delta(P('personal').expense, PV('personal').expense, false, vsLabel))}
     </div>
     <div class="two">
       ${['company', 'personal'].map((s) => `<section class="card sec sc-${s}">
@@ -40,9 +45,16 @@ export async function dashboard(el, m, q) {
     : [['income', 'personal_income'], ['expense', 'personal_expense'], ['monthly', 'monthly'], ['annual', 'annual']]).map(([p, k]) => `<a href="#/${s}/${p}">${esc(t(k))}</a>`).join('')}</div>
       </section>`).join('')}
     </div>
+    <div class="mini-stats">
+      <a class="mini" href="#/search?year=${year}${mode === 'month' ? '&month=' + month : ''}"><span class="mi-ic">${icon('swap', 18)}</span><div>${L('ops_count', 'mi-l')}<b>${opsNow}</b></div>${delta(opsNow, opsPrev, true, vsLabel)}</a>
+      <a class="mini" href="#/company/invoices?direction=out&status=open"><span class="mi-ic">${icon('invoice', 18)}</span><div>${L('receivables', 'mi-l')}<b>${d.receivables.count} · ${moneyHtml(d.receivables.amount)}</b></div></a>
+      <a class="mini" href="#/bank"><span class="mi-ic">${icon('bank', 18)}</span><div>${L('bank_balances', 'mi-l')}<b>${moneyHtml(bankTotal)}</b></div></a>
+      <a class="mini" href="#/reports?type=invoices&year=${year}"><span class="mi-ic">${icon('shield', 18)}</span><div>${L(d.tva.due >= 0 ? 'tva_due' : 'tva_credit', 'mi-l')}<small class="mi-y">${year}</small><b>${moneyHtml(Math.abs(d.tva.due))}</b></div></a>
+    </div>
     <div class="two wide-first">
       <section class="card"><div class="card-h"><h2>${L('evolution')} · ${year}</h2>
-        <div class="seg sm" id="chartSeg"><button class="on" data-s="company">${esc(t('company_short'))}</button><button data-s="personal">${esc(t('personal_short'))}</button></div></div>
+        <div class="chart-tools"><div class="seg sm" id="chartSeg"><button class="on" data-s="company">${esc(t('company_short'))}</button><button data-s="personal">${esc(t('personal_short'))}</button></div>
+        <div class="seg sm" id="chartType"><button class="on" data-c="bar" title="${esc(t('bars'))}">${icon('chart', 16)}</button><button data-c="line" title="${esc(t('lines'))}">${icon('trend', 16)}</button></div></div></div>
         <div class="chart-box"><canvas id="evo"></canvas></div></section>
       <section class="card"><div class="card-h"><h2>${L('bank_balances')}</h2><a class="link" href="#/bank">${esc(t('see_all'))}</a></div>
         ${d.banks.filter((b) => !b.archived).length ? `<ul class="bank-mini">${d.banks.filter((b) => !b.archived).map((b) => `<li><a href="#/bank/${b.id}">
@@ -58,14 +70,23 @@ export async function dashboard(el, m, q) {
   $('.pb-slot', el).appendChild(periodBar({ year, month: mode === 'month' ? month : null,
     onChange: (y, mo) => go(`#/?view=${mode}&year=${y}&month=${mo || month}`) }));
   $('#recent', el).appendChild(d.recent.length ? txTable(d.recent, { showScope: true, compact: true, onChange: reroute }) : Object.assign(document.createElement('div'), { innerHTML: empty() }));
-  const draw = (s) => {
-    const col = colors();
-    barChart($('#evo', el), { labels: shortMonths(), datasets: [
-      { label: t('income'), data: d[s].months.map((x) => x.income), backgroundColor: col.inc },
-      { label: t('expense'), data: d[s].months.map((x) => x.expense), backgroundColor: col.exp }] });
+  let scopeSel = 'company', typeSel = 'bar';
+  const draw = () => {
+    const col = colors(), m = d[scopeSel].months;
+    if (typeSel === 'line') {
+      lineChart($('#evo', el), { labels: shortMonths(), datasets: [
+        { label: t('income'), data: m.map((x) => x.income), borderColor: col.inc, backgroundColor: col.inc },
+        { label: t('expense'), data: m.map((x) => x.expense), borderColor: col.exp, backgroundColor: col.exp },
+        { label: t('result'), data: m.map((x) => x.result), borderColor: col.navy, backgroundColor: col.navy, borderDash: [5, 4] }] });
+    } else {
+      barChart($('#evo', el), { labels: shortMonths(), datasets: [
+        { label: t('income'), data: m.map((x) => x.income), backgroundColor: col.inc },
+        { label: t('expense'), data: m.map((x) => x.expense), backgroundColor: col.exp }] });
+    }
   };
-  requestAnimationFrame(() => draw('company'));
-  on(el, 'click', '#chartSeg button', (e, b) => { $('#chartSeg .on', el).classList.remove('on'); b.classList.add('on'); draw(b.dataset.s); });
+  requestAnimationFrame(draw);
+  on(el, 'click', '#chartSeg button', (e, b) => { $('#chartSeg .on', el).classList.remove('on'); b.classList.add('on'); scopeSel = b.dataset.s; draw(); });
+  on(el, 'click', '#chartType button', (e, b) => { $('#chartType .on', el).classList.remove('on'); b.classList.add('on'); typeSel = b.dataset.c; draw(); });
 }
 
 // ======================= Income / expense list =======================

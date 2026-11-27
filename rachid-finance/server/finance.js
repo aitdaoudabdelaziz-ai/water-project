@@ -310,13 +310,19 @@ function years() {
 function dashboard(year, month) {
   const [mf, mt] = monthRange(year, month);
   const [yf, yt] = yearRange(year);
+  // previous periods, for the "change %" shown on each card
+  const pm = Number(month) === 1 ? [Number(year) - 1, 12] : [Number(year), Number(month) - 1];
+  const [pmf, pmt] = monthRange(...pm);
+  const [pyf, pyt] = yearRange(Number(year) - 1);
   const comp = annual('company', year), pers = annual('personal', year);
   const unpaid = db().prepare(`SELECT i.*, (SELECT COALESCE(SUM(amount),0) FROM transactions t WHERE t.invoice_id = i.id) paid FROM invoices i`).all()
     .map((i) => ({ ...i, remaining: i.total - i.paid })).filter((i) => i.remaining > 0);
   return {
     today: todayMorocco(), year: Number(year), month: Number(month),
-    company: { month: sums('company', mf, mt), year: sums('company', yf, yt), months: comp.months },
-    personal: { month: sums('personal', mf, mt), year: sums('personal', yf, yt), months: pers.months },
+    company: { month: sums('company', mf, mt), year: sums('company', yf, yt), prev_month: sums('company', pmf, pmt), prev_year: sums('company', pyf, pyt), months: comp.months },
+    personal: { month: sums('personal', mf, mt), year: sums('personal', yf, yt), prev_month: sums('personal', pmf, pmt), prev_year: sums('personal', pyf, pyt), months: pers.months },
+    prev_month: { year: pm[0], month: pm[1] },
+    tva: tvaSummary(yf, yt),
     banks: listBankAccounts(),
     receivables: { count: unpaid.filter((i) => i.direction === 'out').length, amount: unpaid.filter((i) => i.direction === 'out').reduce((a, i) => a + i.remaining, 0) },
     payables: { count: unpaid.filter((i) => i.direction === 'in').length, amount: unpaid.filter((i) => i.direction === 'in').reduce((a, i) => a + i.remaining, 0) },

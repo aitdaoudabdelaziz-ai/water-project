@@ -5,10 +5,19 @@ import {
 } from './core.js';
 
 // ---------- KPI card ----------
-export function kpi(labelKey, value, tone, sub = '', iconName = '') {
+export function kpi(labelKey, value, tone, sub = '', iconName = '', change = '', { plain = false } = {}) {
   return `<div class="kpi ${tone}">
-    <div class="kpi-top">${iconName ? `<span class="kpi-ic">${icon(iconName, 18)}</span>` : ''}${L(labelKey)}</div>
-    <div class="kpi-val">${moneyHtml(value)}</div>${sub ? `<div class="kpi-sub">${sub}</div>` : ''}</div>`;
+    <div class="kpi-top">${iconName ? `<span class="kpi-ic">${icon(iconName, 18)}</span>` : ''}${L(labelKey)}${change}</div>
+    <div class="kpi-val">${plain ? `<span class="num" dir="ltr">${esc(value)}</span>` : moneyHtml(value)}</div>${sub ? `<div class="kpi-sub">${sub}</div>` : ''}</div>`;
+}
+/** change badge vs previous period, e.g. "+20%". upIsGood=false for expenses (a rise is shown in red) */
+export function delta(cur, prev, upIsGood = true, title = '') {
+  if (!cur && !prev) return '';
+  const t = title ? ` title="${esc(title)}"` : '';
+  if (!prev) return `<span class="delta new"${t}>${esc(LL(['جديد', 'nouveau']))}</span>`;
+  const p = Math.round(((cur - prev) / Math.abs(prev)) * 100);
+  const cls = p === 0 ? 'flat' : (p > 0) === upIsGood ? 'good' : 'bad';
+  return `<span class="delta ${cls}"${t} dir="ltr">${p > 0 ? '▲ +' : p < 0 ? '▼ −' : ''}${Math.abs(p)}%</span>`;
 }
 export const tone = (v) => (v >= 0 ? 'pos' : 'neg');
 
