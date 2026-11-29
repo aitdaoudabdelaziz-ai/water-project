@@ -89,6 +89,23 @@ test('F16-H5 print: same invoice template as the original, preview then print', 
   await p.locator('.pv-bar').getByRole('button', { name: '🖨 طباعة' }).click(); assert.equal(await p.evaluate(() => window.__printed), 1);
   await p.locator('.pv-bar').getByRole('button', { name: 'إغلاق' }).click(); assert.equal(await p.locator('.pv').count(), 0);
 });
+test('F16-H5b print 4 invoices per A4 sheet (landscape, each A6), choice remembered', async () => {
+  const { p, errs } = await app(); await tab(p, 'الفواتير');
+  await p.getByRole('button', { name: /طباعة القائمة/ }).click(); await p.locator('.pv .pg').first().waitFor();
+  const n = await p.locator('.pv .pg').count();
+  await p.locator('.pv-bar').getByRole('button', { name: /4 فواتير في ورقة A4/ }).click();
+  assert.equal(await p.locator('.pv .q4').count(), Math.ceil(n / 4));
+  assert.equal(await p.locator('.pv .q4 .pg').count(), n);
+  await p.emulateMedia({ media: 'print' });
+  const pdf = await p.pdf({ preferCSSPageSize: true, printBackground: true });
+  const pages = (pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;
+  assert.equal(pages, Math.ceil(n / 4));
+  assert.match(pdf.toString('latin1'), /MediaBox \[0 0 841\.9\d* 59[45]\.\d+\]/);
+  await p.emulateMedia({ media: 'screen' });
+  await p.locator('.pv-bar').getByRole('button', { name: 'إغلاق' }).click();
+  await p.getByRole('button', { name: /طباعة القائمة/ }).click(); await p.locator('.pv .q4').first().waitFor();
+  assert.deepEqual(errs, []);
+});
 test('F16-C1 a user created in React can log in to the original app (same password hashing)', async () => {
   const { c, p } = await app(); await tab(p, 'الإعدادات');
   await p.getByRole('button', { name: '＋ مستخدم' }).click(); await p.getByLabel('رمز الدخول').fill('boss'); await p.getByLabel('كلمة السر').fill('Secret99'); await p.getByRole('button', { name: 'إضافة المستخدم' }).click(); await p.getByRole('button', { name: 'حفظتُه' }).click();

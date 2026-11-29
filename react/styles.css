@@ -189,6 +189,12 @@ tr.click{cursor:pointer}tr.click:hover{background:var(--soft)}
  .pv-bar{display:none!important}.pv .pp{padding:0}
  .pv .pg{zoom:1;margin:0;page-break-after:always;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
+/* 4 فواتير في ورقة A4 بالعرض (كل فاتورة A6) */
+@page q4{size:A4 landscape;margin:0}
+.pv .q4{page:q4;width:297mm;height:210mm;display:grid;grid-template-columns:148.5mm 148.5mm;grid-template-rows:105mm 105mm;background:#fff;margin:8px auto;overflow:hidden;zoom:var(--z,1)}
+.pv .q4c{width:148.5mm;height:105mm;overflow:hidden;display:flex;align-items:center;justify-content:center;box-shadow:inset 0 0 0 .15mm #bbb}
+.pv .q4 .pg{zoom:.7071;margin:0}
+@media print{.pv .q4{zoom:1;margin:0;page-break-after:always;break-after:page;-webkit-print-color-adjust:exact;print-color-adjust:exact}.pv .q4:last-child{page-break-after:auto;break-after:auto}.pv .q4 .pg{zoom:.7071;page-break-after:auto;break-after:auto}}
 /* المالية والإعدادات والدخول */
 .bal{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:14px;overflow:hidden}
 .bal div{background:var(--card);padding:10px 12px}.bal span,.bal small{display:block;font-size:12.5px;color:var(--mu)}.bal b{display:block;font-family:var(--fd);font-size:20px}.bal .tot{background:var(--navy);color:#fff}.bal .tot span,.bal .tot small{color:#9FC3CF}

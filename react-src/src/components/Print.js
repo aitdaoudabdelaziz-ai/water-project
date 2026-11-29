@@ -16,7 +16,16 @@ export function doPrint(name) {
 }
 
 /** معاينة على الشاشة (كما في البرنامج الأصلي) ثم الطباعة */
+/** 4 فواتير في ورقة A4 بالعرض: كل فاتورة A6 (نفس التصميم مصغّراً 70.7%) */
+function lay(pages, q4) {
+  pages = pages.filter(Boolean); if (!q4) return pages;
+  const out = []; for (let i = 0; i < pages.length; i += 4) out.push(<div className="q4" key={'q' + i}>{pages.slice(i, i + 4).map(p => <div className="q4c" key={p.key}>{p}</div>)}</div>);
+  return out;
+}
+
 export default function PrintArea({ D, ids, onDone, onThermal }) {
+  const [q4, setQ4] = useState(() => { try { return localStorage.getItem('w_q4') === '1'; } catch { return false; } });
+  const tq4 = () => setQ4(v => { try { localStorage.setItem('w_q4', v ? '0' : '1'); } catch {} return !v; });
   const [z, setZ] = useState(() => Math.min(1, (innerWidth - 16) / 794));
   useEffect(() => { const r = () => setZ(Math.min(1, (innerWidth - 16) / 794)); addEventListener('resize', r); return () => removeEventListener('resize', r); }, []);
   useEffect(() => { const k = e => e.key === 'Escape' && onDone(); document.addEventListener('keydown', k); return () => document.removeEventListener('keydown', k); }, [onDone]);
@@ -24,10 +33,11 @@ export default function PrintArea({ D, ids, onDone, onThermal }) {
   return (
     <div className="pv" role="dialog" aria-modal="true" aria-label="معاينة الطباعة" style={{ '--z': z }}>
       <div className="pv-bar"><button type="button" className="btn pri" onClick={() => doPrint('AlFath-Water')} autoFocus>🖨 طباعة</button>
+        <button type="button" className={'btn' + (q4 ? ' pri' : '')} aria-pressed={q4} onClick={tq4}>{q4 ? '✔ ' : ''}4 فواتير في ورقة A4</button>
         {onThermal && <button type="button" className="btn" onClick={onThermal}>🧾 وصل حراري</button>}
         <span>{ids.length > 1 ? ids.length + ' فواتير' : 'فاتورة واحدة'}</span><button type="button" className="btn" onClick={onDone}>إغلاق</button></div>
       <div className="pp">
-        {ids.map(id => { const i = D.invs.find(x => x.id === id); if (!i) return null;
+        {lay(ids.map(id => { const i = D.invs.find(x => x.id === id); if (!i) return null;
           const s = Object.assign({}, D.subs.find(x => x.id === i.s), i.ov || {}), c = cs(i.o, i.n), a = i.tr ? tierAmt(c, i.tr) : c * i.price;
           const ar = i.paid ? [] : arrears(D, i), art = ar.reduce((t, x) => t + tot(x), 0);
           return (
@@ -48,7 +58,7 @@ export default function PrintArea({ D, ids, onDone, onThermal }) {
                 {i.tr && <li>تفصيل الأشطر: {trTxt(c, i.tr)}</li>}{ar.length > 0 && <li>فواتير سابقة غير مؤداة: {ar.map(x => x.num + ' (' + RN[x.r].split(' (')[0] + ' ' + x.y + ': ' + n2(tot(x)) + ')').join('، ')}.</li>}{i.note && <li style={{ whiteSpace: 'pre-line' }}>{i.note}</li>}</ul></div>
               <div className="ft">{AS} - {CT} | الهاتف: {C.phone} | البريد الإلكتروني: {C.email}</div>
               <div className="ty">هذه فاتورة رسمية مُحرَّرة من {AS} - شكراً لكم على ترشيد استهلاك الماء</div>
-            </div>); })}
+            </div>); }), q4)}
       </div>
     </div>
   );
