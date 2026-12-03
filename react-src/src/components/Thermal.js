@@ -1,6 +1,6 @@
 // الوصل الحراري — نفس وصل البرنامج الأصلي حرفياً (80 / 58 مم أو مقاس خاص، الشعار، الرمز الشريطي Code39)
 // الإعدادات تُحفظ في D.cfg.th بنفس صيغة الأصل.
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useData } from '../lib/useData.js';
 import { tot, n2, RN, due, tierLines, tierAmt } from '../lib/calc.js';
 import { AS0, CT0, logoOf } from '../lib/brand.js';
@@ -30,6 +30,12 @@ function ticketData(D, i) {
     state: i.paid ? '✔ مدفوعة - ' + (i.pw == 'b' ? 'بنكي' : 'نقداً') + (i.pd ? ' - ' + fd(i.pd) : '') : 'غير مدفوعة - الأجل: ' + fd(due(i, D.cfg.due)),
     note: i.note || '', barcode: i.num, foot: ['شكراً لكم على ترشيد استهلاك الماء', 'هذا الوصل لا يغني عن الفاتورة الرسمية'] };
 }
+/** وصل مختصر لورقة A4 (20 وصل: 4 × 5، كل وصل 52.5 × 59.4 مم): بدون رمز شريطي، القراءتان في سطر واحد */
+function compact(d) {
+  const info = d.info.filter(([k]) => k !== 'تاريخ الإصدار'), b = d.body;
+  return info.concat([['القراءة', 'من ' + b[0][1].replace(' م³', '') + ' إلى ' + b[1][1]]], b.slice(2));
+}
+const chunk = (a, n) => { const o = []; for (let i = 0; i < a.length; i += n) o.push(a.slice(i, i + n)); return o; };
 const Rows = ({ a }) => a.map(([k, v], n) => <div className="tk_r" key={n}><span>{k}</span><span className="tk_v">{v}</span></div>);
 
 export default function Thermal({ ids, onDone }) {
@@ -38,12 +44,19 @@ export default function Thermal({ ids, onDone }) {
   const wrap = useRef(null);
   const AS = D.cfg.aname || AS0, CT = D.cfg.acity || CT0, ph = D.cfg.phone || '', LOGO = logoOf(D.cfg);
   const set = patch => act.update(D2 => { D2.cfg.th = Object.assign({}, TH_DEF, D2.cfg.th || {}, patch); });
-  const fmt = v => set(v === '80' ? { fmt: '80', w: 80, pad: 4, fs: 12 } : v === '58' ? { fmt: '58', w: 58, pad: 3, fs: 10 } : { fmt: 'custom' });
+  const fmt = v => set(v === '80' ? { fmt: '80', w: 80, pad: 4, fs: 12 } : v === '58' ? { fmt: '58', w: 58, pad: 3, fs: 10 } : v === 'a4' ? { fmt: 'a4' } : { fmt: 'custom' });
+  const A4 = c.fmt === 'a4';
   const clamp = (v, a, b, d) => Math.min(b, Math.max(a, +v || d));
   useEffect(() => { const k = e => e.key === 'Escape' && onDone(); document.addEventListener('keydown', k);
     const ap = () => { document.body.classList.remove('thp'); const s = document.getElementById('thpg'); if (s) s.remove(); };
     addEventListener('afterprint', ap); return () => { document.removeEventListener('keydown', k); removeEventListener('afterprint', ap); ap(); }; }, [onDone]);
+  // A4: يُصغَّر خط كل وصل حتى يدخل في خانته
+  useLayoutEffect(() => { if (!A4 || !wrap.current) return;
+    wrap.current.querySelectorAll('.t20').forEach(e => { let f = 7.4; e.style.fontSize = f + 'pt'; while (e.scrollHeight > e.clientHeight + 1 && f > 4.6) { f -= .2; e.style.fontSize = f.toFixed(1) + 'pt'; } }); });
   const print = () => {
+    if (A4) { const st = document.createElement('style'); st.id = 'thpg'; st.textContent = '@page{size:A4;margin:0}'; document.head.appendChild(st); document.body.classList.add('thp');
+      const C = window.Capacitor, P = C && C.Plugins && C.Plugins.WaterPrint;
+      if (C && C.isNativePlatform && C.isNativePlatform() && P) P.print({ name: 'AlFath-Tickets-A4' }).catch(() => window.print()); else window.print(); return; }
     const H = Math.ceil(Math.max(...[...wrap.current.querySelectorAll('.tkt')].map(e => e.getBoundingClientRect().height)) * 25.4 / 96) + 1;
     const st = document.createElement('style'); st.id = 'thpg'; st.textContent = `@page{size:${c.w}mm ${H}mm;margin:0}`; document.head.appendChild(st);
     document.body.classList.add('thp');
@@ -56,15 +69,21 @@ export default function Thermal({ ids, onDone }) {
       <div className="tkb"><button type="button" className="tkg" onClick={print} autoFocus>طباعة</button><button type="button" className="tkx" onClick={onDone}>إغلاق</button></div>
       <div className="tkwp">
         <aside className="tkp"><h3>إعدادات الورق</h3>
-          <label htmlFor="th_f">الصيغة</label><select id="th_f" value={c.fmt} onChange={e => fmt(e.target.value)}><option value="80">80 مم (قياسي)</option><option value="58">58 مم (محمول)</option><option value="custom">مقاس خاص</option></select>
-          <div className="t2"><div><label htmlFor="th_w">العرض (مم)</label><input id="th_w" type="number" min="40" max="120" step="1" value={c.w} onChange={e => set({ fmt: 'custom', w: clamp(e.target.value, 40, 120, 80) })} /></div>
+          <label htmlFor="th_f">الصيغة</label><select id="th_f" value={c.fmt} onChange={e => fmt(e.target.value)}><option value="80">80 مم (قياسي)</option><option value="58">58 مم (محمول)</option><option value="custom">مقاس خاص</option><option value="a4">ورقة A4 (20 وصل في الورقة)</option></select>
+          {!A4 && <><div className="t2"><div><label htmlFor="th_w">العرض (مم)</label><input id="th_w" type="number" min="40" max="120" step="1" value={c.w} onChange={e => set({ fmt: 'custom', w: clamp(e.target.value, 40, 120, 80) })} /></div>
             <div><label htmlFor="th_p">الهوامش (مم)</label><input id="th_p" type="number" min="0" max="10" step=".5" value={c.pad} onChange={e => set({ fmt: 'custom', pad: clamp(e.target.value, 0, 10, 0) })} /></div></div>
-          <label htmlFor="th_s">حجم الخط (px)</label><input id="th_s" type="number" min="8" max="18" step=".5" value={c.fs} onChange={e => set({ fmt: 'custom', fs: clamp(e.target.value, 8, 18, 12) })} />
+          <label htmlFor="th_s">حجم الخط (px)</label><input id="th_s" type="number" min="8" max="18" step=".5" value={c.fs} onChange={e => set({ fmt: 'custom', fs: clamp(e.target.value, 8, 18, 12) })} /></>}
           <label className="ck"><input type="checkbox" checked={!!c.logo} onChange={e => set({ logo: e.target.checked ? 1 : 0 })} /> إظهار الشعار</label>
-          <label className="ck"><input type="checkbox" checked={!!c.bar} onChange={e => set({ bar: e.target.checked ? 1 : 0 })} /> إظهار الرمز الشريطي</label>
-          <small>في نافذة الطباعة: عطّل «الرؤوس والتذييلات»، النسبة 100%، الهوامش «بدون»، واختر الطابعة الحرارية.</small></aside>
+          {!A4 && <label className="ck"><input type="checkbox" checked={!!c.bar} onChange={e => set({ bar: e.target.checked ? 1 : 0 })} /> إظهار الرمز الشريطي</label>}
+          <small>{A4 ? 'ورقة A4 عادية: 20 وصلاً في كل ورقة مع خطوط القص. في نافذة الطباعة: الورق A4، النسبة 100%، الهوامش «بدون»، وعطّل «الرؤوس والتذييلات».' : 'في نافذة الطباعة: عطّل «الرؤوس والتذييلات»، النسبة 100%، الهوامش «بدون»، واختر الطابعة الحرارية.'}</small></aside>
         <div className="tkr"><div ref={wrap} style={{ '--tw': c.w + 'mm', '--tp': c.pad + 'mm', '--tf': c.fs + 'px' }}>
-          {L.map((d, n) => (
+          {A4 ? chunk(L, 20).map((g, q) => <div className="t20p" key={q}>{g.map((d, n) => (
+            <div className="t20" key={n}>
+              <div className="t20h">{!!c.logo && <img src={LOGO} alt="" />}<div><b>{AS}</b>{CT && <small>{CT}</small>}</div></div>
+              <div className="t20t">{d.title}</div><Rows a={compact(d)} />
+              <div className="tk_r t20o"><span>{d.total[0]}</span><span className="tk_v">{d.total[1]}</span></div>
+              <div className="t20s">{d.state}</div>
+            </div>))}</div>) : L.map((d, n) => (
             <div className="tkt" key={n}>{!!c.logo && <img className="tk_lg" src={LOGO} alt="" />}
               <div className="tk_c"><div className="tk_org">{AS}</div>{CT && <div className="tk_s">{CT}</div>}<div className="tk_s">الماء الصالح للشرب</div>{ph && <div className="tk_s">الهاتف: {ph}</div>}</div>
               <hr className="tk_sep" /><div className="tk_c tk_t">{d.title}</div><hr className="tk_sep" /><Rows a={d.info} /><hr className="tk_sep" /><Rows a={d.body} /><hr className="tk_sep s" />
