@@ -29,6 +29,7 @@ export default function Invoices({ init }) {
           <label className="grow">بحث<input value={q} onChange={e => { setQ(e.target.value); setLim(PAGE); }} placeholder="الرقم أو الاسم أو العداد" /></label>
         </div>
         {act.can('pr') && list.length > 0 && <button type="button" className="btn" onClick={() => { if (list.length <= 20 || confirm('طباعة ' + list.length + ' فاتورة؟')) act.print(list.map(i => i.id)); }}>🖨 طباعة القائمة ({list.length})</button>}
+        {act.can('pr') && list.some(i => i.paid) && <button type="button" className="btn" onClick={() => act.thermal(list.filter(i => i.paid).map(i => i.id), true)}>🧾 وصولات الأداء: 20 في ورقة A4 ({list.filter(i => i.paid).length})</button>}
         <div className="sums">
           <div><span>المجموع</span><b><bdi dir="ltr">{fmt(sum)}</bdi> د.م</b></div>
           <div className="good"><span>المؤدى</span><b><bdi dir="ltr">{fmt(paid)}</bdi> د.م</b></div>

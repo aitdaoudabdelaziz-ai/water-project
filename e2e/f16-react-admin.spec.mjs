@@ -128,6 +128,18 @@ test('F16-H5d the normal 80 mm receipt is visible when printing (not a blank pag
   await p.selectOption('#th_f', '80'); await p.locator('.tkg').click(); await p.emulateMedia({ media: 'print' });
   assert.ok((await p.locator('.tkt').first().boundingBox()).height > 200);
 });
+test('F16-H5e invoices list: one button prints the paid ones as 20 receipts per A4, saved format unchanged', async () => {
+  const { p, errs } = await app(); await tab(p, 'الفواتير');
+  const D = await data(p), th0 = JSON.stringify(D.cfg.th || null);
+  const btn = p.getByRole('button', { name: /وصولات الأداء: 20 في ورقة A4/ }); await btn.waitFor();
+  const k = +(await btn.innerText()).match(/\((\d+)\)/)[1]; assert.ok(k > 0);
+  await btn.click(); await p.locator('.t20').first().waitFor();
+  assert.equal(await p.locator('.t20').count(), k); assert.equal(await p.locator('#th_f').inputValue(), 'a4');
+  assert.equal(await p.locator('.t20').filter({ hasText: 'وصل أداء' }).count(), k);
+  assert.equal(JSON.stringify((await data(p)).cfg.th || null), th0);
+  await p.locator('.tkg').click(); assert.match(await p.evaluate(() => document.getElementById('thpg').textContent), /size:A4/);
+  assert.deepEqual(errs, []);
+});
 test('F16-C1 a user created in React can log in to the original app (same password hashing)', async () => {
   const { c, p } = await app(); await tab(p, 'الإعدادات');
   await p.getByRole('button', { name: '＋ مستخدم' }).click(); await p.getByLabel('رمز الدخول').fill('boss'); await p.getByLabel('كلمة السر').fill('Secret99'); await p.getByRole('button', { name: 'إضافة المستخدم' }).click(); await p.getByRole('button', { name: 'حفظتُه' }).click();
