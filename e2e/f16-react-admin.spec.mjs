@@ -106,6 +106,28 @@ test('F16-H5b print 4 invoices per A4 sheet (landscape, each A6), choice remembe
   await p.getByRole('button', { name: /طباعة القائمة/ }).click(); await p.locator('.pv .q4').first().waitFor();
   assert.deepEqual(errs, []);
 });
+test('F16-H5c thermal receipts: 20 per A4 sheet, nothing cut off, and the print is not blank', async () => {
+  const { p, errs } = await app(); await tab(p, 'الفواتير');
+  await p.getByRole('button', { name: /طباعة القائمة/ }).click(); await p.locator('.pv .pg').first().waitFor();
+  const n = await p.locator('.pv .pg').count();
+  await p.locator('.pv-bar').getByRole('button', { name: /وصل حراري/ }).click(); await p.locator('.tkt').first().waitFor();
+  await p.selectOption('#th_f', 'a4'); await p.locator('.t20').first().waitFor();
+  assert.equal(await p.locator('.t20').count(), n); assert.equal(await p.locator('.t20p').count(), Math.ceil(n / 20));
+  assert.equal(await p.evaluate(() => [...document.querySelectorAll('.t20')].filter(e => e.scrollHeight > e.clientHeight + 1).length), 0);
+  await p.locator('.tkg').click(); assert.match(await p.evaluate(() => document.getElementById('thpg').textContent), /size:A4/);
+  await p.emulateMedia({ media: 'print' });
+  assert.ok((await p.locator('.t20').first().boundingBox()).height > 100, 'receipts visible when printing');
+  const pdf = (await p.pdf({ preferCSSPageSize: true, printBackground: true })).toString('latin1');
+  assert.equal((pdf.match(/\/Type\s*\/Page[^s]/g) || []).length, Math.ceil(n / 20));
+  assert.deepEqual(errs, []);
+});
+test('F16-H5d the normal 80 mm receipt is visible when printing (not a blank page)', async () => {
+  const { p } = await app(); await tab(p, 'الفواتير'); await p.locator('.inv-r').first().click();
+  await p.getByRole('button', { name: /طباعة الفاتورة|طباعة الوصل/ }).click(); await p.locator('.pv .pg').first().waitFor();
+  await p.locator('.pv-bar').getByRole('button', { name: /وصل حراري/ }).click(); await p.locator('.tkt').first().waitFor();
+  await p.selectOption('#th_f', '80'); await p.locator('.tkg').click(); await p.emulateMedia({ media: 'print' });
+  assert.ok((await p.locator('.tkt').first().boundingBox()).height > 200);
+});
 test('F16-C1 a user created in React can log in to the original app (same password hashing)', async () => {
   const { c, p } = await app(); await tab(p, 'الإعدادات');
   await p.getByRole('button', { name: '＋ مستخدم' }).click(); await p.getByLabel('رمز الدخول').fill('boss'); await p.getByLabel('كلمة السر').fill('Secret99'); await p.getByRole('button', { name: 'إضافة المستخدم' }).click(); await p.getByRole('button', { name: 'حفظتُه' }).click();
