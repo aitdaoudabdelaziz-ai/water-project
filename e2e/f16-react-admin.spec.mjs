@@ -158,11 +158,14 @@ test('F16-C3 thermal payment receipt: same content as the original, 58 mm option
   await tab(p, 'الفواتير'); await p.getByLabel('الحالة').selectOption('1'); await p.locator('.inv-r', { hasText: i.num }).click();
   await p.getByRole('button', { name: 'وصل حراري للأداء' }).click(); await p.locator('.tkt').first().waitFor();
   const rt = await p.locator('.tkt').first().innerText();
-  assert.match(rt, /وصل أداء - فاتورة الماء/); assert.match(rt, /✔ مدفوعة/);
+  assert.match(rt, /وصل أداء - فاتورة الماء/); assert.doesNotMatch(rt, /✔ مدفوعة|غير مدفوعة/);
   const l = await c.newPage(); l.on('dialog', d => d.accept());
   await l.addInitScript(d => { localStorage.setItem('wcloud_mode', 'local'); localStorage.setItem('w1', JSON.stringify(d)); }, D);
   await l.goto(LURL); await l.waitForFunction(() => typeof thInv === 'function'); await l.evaluate(id => thInv([id]), i.id);
+  // الوصل في البرنامج الجديد لا يذكر «مدفوعة / غير مدفوعة»
+  await l.evaluate(() => document.querySelectorAll('#tkw .tkt .tk_st').forEach(e => e.remove()));
   assert.equal(rt.replace(/\s+/g, ' ').trim(), (await l.locator('#tkw .tkt').first().innerText()).replace(/\s+/g, ' ').trim());
+  assert.doesNotMatch(rt, /مدفوعة/);
   await p.getByLabel('الصيغة').selectOption('58');
   assert.equal(Math.round((await p.locator('.tkt').first().boundingBox()).width), Math.round(58 * 96 / 25.4));
   assert.deepEqual((await data(p)).cfg.th, { fmt: '58', w: 58, pad: 3, fs: 10, logo: 1, bar: 1 });

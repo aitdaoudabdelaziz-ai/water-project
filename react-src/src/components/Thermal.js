@@ -27,6 +27,7 @@ function ticketData(D, i) {
     body: [['القراءة السابقة', i.o + ' م³'], ['القراءة الحالية', i.n + ' م³'], ['الاستهلاك', c + ' م³'], (i.tr ? ['الأشطر', trTxt(c, i.tr)] : ['الثمن', n2(i.price) + ' درهم/م³']), ['مبلغ الاستهلاك', n2(a) + ' درهم']]
       .concat(i.fee > 0 ? [['رسوم الاشتراك', n2(i.fee) + ' درهم']] : []).concat(prev > 0 ? [['متأخرات سابقة', n2(prev) + ' درهم']] : []),
     total: ['المجموع المستحق', n2(tot(i)) + ' درهم'],
+    // الحالة (مدفوعة / غير مدفوعة) لا تُطبع في الوصل
     state: i.paid ? '✔ مدفوعة - ' + (i.pw == 'b' ? 'بنكي' : 'نقداً') + (i.pd ? ' - ' + fd(i.pd) : '') : 'غير مدفوعة - الأجل: ' + fd(due(i, D.cfg.due)),
     note: i.note || '', barcode: i.num, foot: ['شكراً لكم على ترشيد استهلاك الماء', 'هذا الوصل لا يغني عن الفاتورة الرسمية'] };
 }
@@ -82,13 +83,12 @@ export default function Thermal({ ids, onDone }) {
               <div className="t20h">{!!c.logo && <img src={LOGO} alt="" />}<div><b>{AS}</b>{CT && <small>{CT}</small>}</div></div>
               <div className="t20t">{d.title}</div><Rows a={compact(d)} />
               <div className="tk_r t20o"><span>{d.total[0]}</span><span className="tk_v">{d.total[1]}</span></div>
-              <div className="t20s">{d.state}</div>
             </div>))}</div>) : L.map((d, n) => (
             <div className="tkt" key={n}>{!!c.logo && <img className="tk_lg" src={LOGO} alt="" />}
               <div className="tk_c"><div className="tk_org">{AS}</div>{CT && <div className="tk_s">{CT}</div>}<div className="tk_s">الماء الصالح للشرب</div>{ph && <div className="tk_s">الهاتف: {ph}</div>}</div>
               <hr className="tk_sep" /><div className="tk_c tk_t">{d.title}</div><hr className="tk_sep" /><Rows a={d.info} /><hr className="tk_sep" /><Rows a={d.body} /><hr className="tk_sep s" />
               <div className="tk_r tk_tot"><span>{d.total[0]}</span><span className="tk_v">{d.total[1]}</span></div>
-              <div className="tk_st">{d.state}</div>{d.note && <div className="tk_n" style={{ whiteSpace: 'pre-line' }}>{d.note}</div>}
+              {d.note && <div className="tk_n" style={{ whiteSpace: 'pre-line' }}>{d.note}</div>}
               <hr className="tk_sep" /><div className="tk_c">{d.foot.map((l, k) => <div key={k} className={k ? 'tk_s' : 'tk_t'}>{l}</div>)}
                 {!!c.bar && d.barcode && <><Barcode text={d.barcode} /><div className="tk_s">{d.barcode}</div></>}</div>
             </div>))}
