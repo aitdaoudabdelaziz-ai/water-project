@@ -1,6 +1,6 @@
 // الوصل الحراري — نفس وصل البرنامج الأصلي حرفياً (80 / 58 مم أو مقاس خاص، الشعار، الرمز الشريطي Code39)
 // الإعدادات تُحفظ في D.cfg.th بنفس صيغة الأصل.
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useData } from '../lib/useData.js';
 import { tot, n2, RN, due, tierLines, tierAmt } from '../lib/calc.js';
 import { AS0, CT0, logoOf } from '../lib/brand.js';
@@ -39,14 +39,15 @@ function compact(d) {
 const chunk = (a, n) => { const o = []; for (let i = 0; i < a.length; i += n) o.push(a.slice(i, i + n)); return o; };
 const Rows = ({ a }) => a.map(([k, v], n) => <div className="tk_r" key={n}><span>{k}</span><span className="tk_v">{v}</span></div>);
 
-export default function Thermal({ ids, onDone }) {
+export default function Thermal({ ids, onDone, a4 }) {
+  const [force, setForce] = useState(!!a4); // زر «وصولات الأداء 20 في ورقة A4»: A4 بدون تغيير الإعداد المحفوظ
   const { D, act } = useData();
   const c = Object.assign({}, TH_DEF, D.cfg.th || {});
   const wrap = useRef(null);
   const AS = D.cfg.aname || AS0, CT = D.cfg.acity || CT0, ph = D.cfg.phone || '', LOGO = logoOf(D.cfg);
   const set = patch => act.update(D2 => { D2.cfg.th = Object.assign({}, TH_DEF, D2.cfg.th || {}, patch); });
   const fmt = v => set(v === '80' ? { fmt: '80', w: 80, pad: 4, fs: 12 } : v === '58' ? { fmt: '58', w: 58, pad: 3, fs: 10 } : v === 'a4' ? { fmt: 'a4' } : { fmt: 'custom' });
-  const A4 = c.fmt === 'a4';
+  const A4 = force || c.fmt === 'a4';
   const clamp = (v, a, b, d) => Math.min(b, Math.max(a, +v || d));
   useEffect(() => { const k = e => e.key === 'Escape' && onDone(); document.addEventListener('keydown', k);
     const ap = () => { document.body.classList.remove('thp'); const s = document.getElementById('thpg'); if (s) s.remove(); };
@@ -70,7 +71,7 @@ export default function Thermal({ ids, onDone }) {
       <div className="tkb"><button type="button" className="tkg" onClick={print} autoFocus>طباعة</button><button type="button" className="tkx" onClick={onDone}>إغلاق</button></div>
       <div className="tkwp">
         <aside className="tkp"><h3>إعدادات الورق</h3>
-          <label htmlFor="th_f">الصيغة</label><select id="th_f" value={c.fmt} onChange={e => fmt(e.target.value)}><option value="80">80 مم (قياسي)</option><option value="58">58 مم (محمول)</option><option value="custom">مقاس خاص</option><option value="a4">ورقة A4 (20 وصل في الورقة)</option></select>
+          <label htmlFor="th_f">الصيغة</label><select id="th_f" value={A4 ? 'a4' : c.fmt} onChange={e => { setForce(false); fmt(e.target.value); }}><option value="80">80 مم (قياسي)</option><option value="58">58 مم (محمول)</option><option value="custom">مقاس خاص</option><option value="a4">ورقة A4 (20 وصل في الورقة)</option></select>
           {!A4 && <><div className="t2"><div><label htmlFor="th_w">العرض (مم)</label><input id="th_w" type="number" min="40" max="120" step="1" value={c.w} onChange={e => set({ fmt: 'custom', w: clamp(e.target.value, 40, 120, 80) })} /></div>
             <div><label htmlFor="th_p">الهوامش (مم)</label><input id="th_p" type="number" min="0" max="10" step=".5" value={c.pad} onChange={e => set({ fmt: 'custom', pad: clamp(e.target.value, 0, 10, 0) })} /></div></div>
           <label htmlFor="th_s">حجم الخط (px)</label><input id="th_s" type="number" min="8" max="18" step=".5" value={c.fs} onChange={e => set({ fmt: 'custom', fs: clamp(e.target.value, 8, 18, 12) })} /></>}

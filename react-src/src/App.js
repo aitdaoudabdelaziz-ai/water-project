@@ -103,7 +103,7 @@ export default function App() {
   const [more, setMore] = useState(false);
   const [printIds, setPrintIds] = useState(null);
   const [ctIds, setCtIds] = useState(null); // عقود للطباعة: لائحة أو 'blank'
-  const [thermIds, setThermIds] = useState(null);
+  const [thermIds, setThermIds] = useState(null), [thermA4, setThermA4] = useState(false);
 
   useEffect(() => { if (theme) document.documentElement.dataset.th = theme; else delete document.documentElement.dataset.th;
     try { localStorage.setItem(THEME, theme); } catch { /* */ } }, [theme]);
@@ -139,7 +139,7 @@ export default function App() {
   useEffect(() => { if (!tabs.some(t => t[0] === tab) && tabs.length) setTab(tabs[0][0]); }, [tab, tabs.length, cu]);
   const can = k => (readOnly && (k === 'ed' || k === 'del')) ? false : P.can(k);
   const mainRef = usePageEnter(tab);
-  const act = { printContracts: setCtIds, update, assoc, lic: PRO ? lic : null, can, readOnly, goData: () => go('data'), cloudOn, cloud, setCloudMode, cloudWrite: cloudOn && cloudWrite, setCloudWrite, admin: P.admin, user: P.user, login, print: ids => setPrintIds(ids), thermal: ids => setThermIds(ids),
+  const act = { printContracts: setCtIds, update, assoc, lic: PRO ? lic : null, can, readOnly, goData: () => go('data'), cloudOn, cloud, setCloudMode, cloudWrite: cloudOn && cloudWrite, setCloudWrite, admin: P.admin, user: P.user, login, print: ids => setPrintIds(ids), thermal: (ids, a4) => { setThermA4(!!a4); setThermIds(ids); },
     openReading: (id, queue) => setReading({ id, queue: queue || null }),
     openInvoice: id => setInvoice(id) };
   const next = () => { const q = reading.queue || [], k = q.indexOf(reading.id);
@@ -186,8 +186,8 @@ export default function App() {
       </Sheet>}
       </>}
       {ctIds && <ContractArea D={data} ids={ctIds} onDone={() => setCtIds(null)} />}
-      {printIds && <PrintArea D={data} ids={printIds} onDone={() => setPrintIds(null)} onThermal={() => { setThermIds(printIds); setPrintIds(null); }} />}
-      {thermIds && <Thermal ids={thermIds} onDone={() => setThermIds(null)} />}
+      {printIds && <PrintArea D={data} ids={printIds} onDone={() => setPrintIds(null)} onThermal={() => { setThermA4(false); setThermIds(printIds); setPrintIds(null); }} />}
+      {thermIds && <Thermal ids={thermIds} a4={thermA4} onDone={() => setThermIds(null)} />}
       {reading && (reading.id == null
         ? <QuickPick onPick={id => setReading({ id, queue: null })} onClose={() => setReading(null)} />
         : <ReadingSheet key={reading.id} subId={reading.id} y={sel.y} r={sel.r} onClose={() => setReading(null)} onNext={reading.queue ? next : null} />)}
