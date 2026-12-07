@@ -1,0 +1,25 @@
+{
+  "name": "aks-sport",
+  "version": "4.0.0",
+  "description": "جمعية الكصور الرياضية - نظام إدارة الدوري",
+  "author": "AKS",
+  "main": "main.js",
+  "scripts": { "start": "electron .", "dist": "electron-builder --win --x64 --publish never" },
+  "devDependencies": { "electron": "33.2.1", "electron-builder": "25.1.8" },
+  "build": {
+    "appId": "ma.aks.sport",
+    "productName": "AKS Sport",
+    "files": ["main.js", "app/**", "build/icon.png"],
+    "directories": { "output": "dist" },
+    "win": { "target": ["nsis", "portable"], "icon": "build/icon.png" },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "AKS Sport",
+      "artifactName": "AKS-Sport-Setup-${version}.exe"
+    },
+    "portable": { "artifactName": "AKS-Sport-Portable-${version}.exe" }
+  }
+}

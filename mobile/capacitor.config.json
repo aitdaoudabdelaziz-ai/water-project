@@ -1,0 +1,6 @@
+{
+  "appId": "ma.aks.sport",
+  "appName": "جمعية الكصور الرياضية",
+  "webDir": "www",
+  "android": { "allowMixedContent": false, "backgroundColor": "#0b2a5b" }
+}

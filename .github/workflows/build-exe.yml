@@ -1,0 +1,38 @@
+name: Build Windows EXE
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, aks-sport]
+permissions:
+  contents: write
+jobs:
+  exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Copy the app into the desktop shell
+        shell: bash
+        run: mkdir -p desktop/app && cp app/index.html desktop/app/index.html
+      - name: Install
+        working-directory: desktop
+        run: npm install
+      - name: Build installer and portable EXE
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+        run: npx electron-builder --win --x64 --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AKS-Sport-Windows
+          path: desktop/dist/*.exe
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: aks-sport-exe-${{ github.run_number }}
+          name: AKS Sport EXE (build ${{ github.run_number }})
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          files: desktop/dist/*.exe
